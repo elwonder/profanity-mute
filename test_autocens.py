@@ -2,6 +2,7 @@
 import os
 import sys
 import json
+from types import SimpleNamespace
 from core.profanity_filter import ProfanityFilter
 from core.stats_manager import StatsManager
 
@@ -26,6 +27,37 @@ def test_profanity_filter():
     assert pf.is_profane("привет") == False, "привет should NOT be profane"
 
     print("✅ Тесты фильтра мата успешно пройдены!")
+
+def test_kazakh_filter():
+    pf = ProfanityFilter(language="kk")
+
+    bad = ("қотақ қотағым қотақбас котак хотақ сік сіктір сиктир сіктім сігейін сігілген көт көті көтіңді "
+           "көтіңе көтке ам амыңды жәлеп жалеп боқ боқтық қаншық сукалар блятьтар нахуйға пиздецке блять")
+    for word in bad.split():
+        assert pf.is_profane(word), f"{word} should be profane"
+
+    good = ("себебі себеп есебі есебін себет себу көтеру көтерілді көтерме көтібар аман амал амин америка "
+            "боқай боғда қотан сіз сіңлі епті ептеп қанша жала кот команда "
+            "ама ахуал ахуалды веб вебсайт бейсебаев")
+    for word in good.split():
+        assert not pf.is_profane(word), f"{word} should NOT be profane"
+
+    # Приглушается корень, окончание остаётся слышимым
+    start, end = pf.find_root_bounds("қотағыңды", 0.0, 0.9)
+    assert start == 0.0 and abs(end - 0.5) < 1e-6
+
+    # Казахские правила не влияют на русский режим
+    assert not ProfanityFilter().is_profane("ам")
+
+def test_regressions():
+    pf = ProfanityFilter()
+    for word in ("ёпт", "ёпрст", "ётить"):
+        assert pf.is_profane(word), f"{word} should be profane"
+
+    # Объект faster-whisper со временем начала ровно 0.0
+    word = SimpleNamespace(word=" блять", start=0.0, end=0.4, probability=0.9)
+    found = pf.find_profanity_in_segments([SimpleNamespace(words=[word])], root_only=False)
+    assert found[0]["start"] == 0.0 and found[0]["end"] == 0.4
 
 def test_stats_manager(tmp_path):
     test_json = os.path.join(tmp_path, "test_stats.json")
@@ -70,6 +102,8 @@ def test_stats_manager(tmp_path):
 
 if __name__ == "__main__":
     test_profanity_filter()
+    test_kazakh_filter()
+    test_regressions()
     import tempfile
     with tempfile.TemporaryDirectory() as tmpdir:
         test_stats_manager(tmpdir)

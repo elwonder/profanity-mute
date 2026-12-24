@@ -74,6 +74,19 @@ python main.py
 python main.py my_stream.mp4 --mode volume_ducking --db -24 --model antony66/whisper-large-v3-russian
 ```
 
+### Казахская и смешанная казахско-русская речь
+
+```bash
+python main.py my_stream.mp4 --language kk     # казахский
+python main.py my_stream.mp4 --language auto   # язык определяет Whisper
+```
+
+Оба режима глушат казахский, русский и английский мат и по умолчанию используют модель [`beketkz/whisper-kaz-rus-ct2`](https://huggingface.co/beketkz/whisper-kaz-rus-ct2) (загружается при первом запуске, около 800 МБ; лицензия в карточке модели не указана). Без `--language` берётся значение `language` из `config.json`. В GUI язык выбирается в списке «Язык речи».
+
+Модель может пропускать или искажать слова, особенно при переключении между языками, поэтому проверяйте расшифровку перед публикацией.
+
+### Другие команды
+
 Вывод всей накопительной статистики за всё время:
 
 ```bash

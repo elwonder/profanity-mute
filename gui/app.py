@@ -173,7 +173,8 @@ class ProcessingThread(QThread if HAS_PYQT6 else object):
             self.emit_progress(0.75, "Анализ матерных слов и поиск корней...")
             p_filter = ProfanityFilter(
                 custom_bad_words=self.config.get("custom_bad_words", []),
-                custom_whitelist=self.config.get("whitelist_words", [])
+                custom_whitelist=self.config.get("whitelist_words", []),
+                language=self.config.get("language", "ru")
             )
             
             root_only = self.config.get("root_only_muting", True)
@@ -296,6 +297,7 @@ if HAS_PYQT6:
                     pass
             return {
                 "model_size": "antony66/whisper-large-v3-russian",
+                "language": "ru",
                 "device": "auto",
                 "censor_mode": "volume_ducking",
                 "attenuation_db": -24.0,
@@ -382,24 +384,31 @@ if HAS_PYQT6:
 
             lbl_model = QLabel("Модель Whisper:")
             self.combo_model = QComboBox()
-            self.combo_model.addItems([
-                "antony66/whisper-large-v3-russian (🇷🇺 Топ для русской речи)",
-                "medium (рекомендуется баланс)",
-                "large-v3 (оригинал OpenAI)",
-                "small (быстро)",
-                "base (очень быстро)"
-            ])
+            for title, model_name in (
+                ("antony66/whisper-large-v3-russian (🇷🇺 Топ для русской речи)", "antony66/whisper-large-v3-russian"),
+                ("beketkz/whisper-kaz-rus-ct2 (🇰🇿 Казахский + русский)", "beketkz/whisper-kaz-rus-ct2"),
+                ("medium (рекомендуется баланс)", "medium"),
+                ("large-v3 (оригинал OpenAI)", "large-v3"),
+                ("small (быстро)", "small"),
+                ("base (очень быстро)", "base"),
+            ):
+                self.combo_model.addItem(title, model_name)
             m_size = self.config.get("model_size", "antony66/whisper-large-v3-russian")
-            if "antony66" in m_size or "ru" in m_size:
-                self.combo_model.setCurrentIndex(0)
-            elif "medium" in m_size:
-                self.combo_model.setCurrentIndex(1)
-            elif "large" in m_size:
-                self.combo_model.setCurrentIndex(2)
-            elif "small" in m_size:
-                self.combo_model.setCurrentIndex(3)
-            elif "base" in m_size:
-                self.combo_model.setCurrentIndex(4)
+            if self.combo_model.findData(m_size) < 0:
+                # Модель, указанная вручную в config.json
+                self.combo_model.addItem(m_size, m_size)
+            self.combo_model.setCurrentIndex(self.combo_model.findData(m_size))
+
+            lbl_language = QLabel("Язык речи:")
+            self.combo_language = QComboBox()
+            self.combo_language.addItem("Русский", "ru")
+            self.combo_language.addItem("Қазақша (казахский)", "kk")
+            self.combo_language.addItem("Авто (казахский + русский)", "auto")
+            cur_lang = self.config.get("language", "ru")
+            if self.combo_language.findData(cur_lang) < 0:
+                self.combo_language.addItem(cur_lang, cur_lang)
+            self.combo_language.setCurrentIndex(self.combo_language.findData(cur_lang))
+            self.combo_language.currentIndexChanged.connect(self.on_language_changed)
 
             lbl_device = QLabel("Ускорение:")
             self.combo_device = QComboBox()
@@ -412,6 +421,8 @@ if HAS_PYQT6:
 
             params_layout.addWidget(lbl_mode)
             params_layout.addWidget(self.combo_mode)
+            params_layout.addWidget(lbl_language)
+            params_layout.addWidget(self.combo_language)
             params_layout.addWidget(lbl_model)
             params_layout.addWidget(self.combo_model)
             params_layout.addWidget(lbl_device)
@@ -489,7 +500,8 @@ if HAS_PYQT6:
 
             p_filter = ProfanityFilter(
                 custom_bad_words=self.config.get("custom_bad_words", []),
-                custom_whitelist=self.config.get("whitelist_words", [])
+                custom_whitelist=self.config.get("whitelist_words", []),
+                language=self.config.get("language", "ru")
             )
 
             filter_query = filter_query.strip().lower()
@@ -737,6 +749,15 @@ if HAS_PYQT6:
             self.save_config()
             QMessageBox.information(self, "Сохранено", "Настройки успешно сохранены!")
 
+        def on_language_changed(self):
+            """Сохраняет язык и подставляет подходящую для него модель."""
+            language = self.combo_language.currentData()
+            self.config["language"] = language
+            default_model = WhisperTranscriber.DEFAULT_MODELS.get(language)
+            if default_model:
+                self.combo_model.setCurrentIndex(self.combo_model.findData(default_model))
+                self.config["model_size"] = default_model
+
         def start_processing(self):
             media_path = self.input_file_edit.toPlainText().strip()
             if media_path.startswith("file://"):
@@ -769,17 +790,7 @@ if HAS_PYQT6:
             elif mode_idx == 2:
                 censor_mode = "beep"
 
-            model_idx = self.combo_model.currentIndex()
-            if model_idx == 0:
-                model_size = "antony66/whisper-large-v3-russian"
-            elif model_idx == 1:
-                model_size = "medium"
-            elif model_idx == 2:
-                model_size = "large-v3"
-            elif model_idx == 3:
-                model_size = "small"
-            else:
-                model_size = "base"
+            model_size = self.combo_model.currentData()
 
             dev_map = ["auto", "cuda", "cpu"]
             device = dev_map[self.combo_device.currentIndex()]

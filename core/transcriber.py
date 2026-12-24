@@ -13,6 +13,14 @@ class WhisperTranscriber:
         "antony66/whisper-large-v3-russian": "bzikst/faster-whisper-large-v3-russian",
         "ru-large": "bzikst/faster-whisper-large-v3-russian",
         "russian": "bzikst/faster-whisper-large-v3-russian",
+        "kazakh": "beketkz/whisper-kaz-rus-ct2",
+    }
+
+    # Модель по умолчанию для каждого языка ("auto" — смешанная казахско-русская речь)
+    DEFAULT_MODELS = {
+        "ru": "antony66/whisper-large-v3-russian",
+        "kk": "beketkz/whisper-kaz-rus-ct2",
+        "auto": "beketkz/whisper-kaz-rus-ct2",
     }
 
     def __init__(
@@ -166,7 +174,7 @@ class WhisperTranscriber:
         
         segments_gen, info = self.model.transcribe(
             audio_path,
-            language=language,
+            language=None if language == "auto" else language,
             word_timestamps=True,
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=500)

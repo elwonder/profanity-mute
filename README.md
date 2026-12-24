@@ -74,6 +74,19 @@ Process a video file with volume ducking at -24 dB:
 python main.py my_stream.mp4 --mode volume_ducking --db -24 --model antony66/whisper-large-v3-russian
 ```
 
+### Kazakh and mixed Kazakh-Russian speech
+
+```bash
+python main.py my_stream.mp4 --language kk     # Kazakh
+python main.py my_stream.mp4 --language auto   # let Whisper detect the language
+```
+
+Both modes censor Kazakh, Russian and English profanity and default to the [`beketkz/whisper-kaz-rus-ct2`](https://huggingface.co/beketkz/whisper-kaz-rus-ct2) model (downloaded on first run, about 800 MB; its model card does not state a license). Without `--language`, the `language` value from `config.json` is used. In the GUI, pick the language in the speech language list.
+
+The model can skip or misspell words, especially where speakers switch languages, so check the transcript before publishing.
+
+### Other commands
+
 Display cumulative profanity statistics across all processed files:
 
 ```bash

@@ -20,6 +20,14 @@ from core.stats_manager import StatsManager
 from core.export_manager import ExportManager
 from core.watch_folder import WatchFolderMonitor
 
+def load_config() -> dict:
+    """Читает config.json; при отсутствии или ошибке возвращает пустой словарь."""
+    try:
+        with open("config.json", 'r', encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
 def process_video_cli(
     media_path: str,
     output_path: str = None,
@@ -71,18 +79,12 @@ def process_video_cli(
     print()
 
     print("\n[3/5] 🔍 Поиск нецензурных выражений, расчет корней и маркеров...")
-    custom_bad = []
-    whitelist = []
-    if os.path.exists("config.json"):
-        try:
-            with open("config.json", 'r', encoding='utf-8') as f:
-                cfg = json.load(f)
-                custom_bad = cfg.get("custom_bad_words", [])
-                whitelist = cfg.get("whitelist_words", [])
-        except Exception:
-            pass
-
-    p_filter = ProfanityFilter(custom_bad_words=custom_bad, custom_whitelist=whitelist)
+    cfg = load_config()
+    p_filter = ProfanityFilter(
+        custom_bad_words=cfg.get("custom_bad_words", []),
+        custom_whitelist=cfg.get("whitelist_words", []),
+        language=language
+    )
     profane_words = p_filter.find_profanity_in_segments(segments, root_only=root_only)
 
     print(f" Найдено матерных слов: {len(profane_words)}")
@@ -157,7 +159,7 @@ def print_stats_cli():
         print(f"  • {word:<15} : {count:4d} раз ({pct:.1f}%)")
     print("==========================================")
 
-def run_watch_cli(watch_folder: str, device: str, model_size: str, censor_mode: str):
+def run_watch_cli(watch_folder: str, device: str, model_size: str, censor_mode: str, language: str = "ru"):
     """Запуск монитора авто-папки из консоли."""
     print(f"👀 Запуск монитора авто-папки: {watch_folder}")
     print("Нажмите Ctrl+C для выхода.")
@@ -170,6 +172,7 @@ def run_watch_cli(watch_folder: str, device: str, model_size: str, censor_mode: 
             output_path=out,
             censor_mode=censor_mode,
             model_size=model_size,
+            language=language,
             device=device
         )
 
@@ -191,7 +194,8 @@ def main():
     parser.add_argument("-o", "--output", help="Путь к выходному файлу")
     parser.add_argument("-m", "--mode", choices=["volume_ducking", "mute", "beep"], default="volume_ducking", help="Режим цензуры")
     parser.add_argument("--db", type=float, default=-24.0, help="Уровень приглушения в dB")
-    parser.add_argument("--model", default="antony66/whisper-large-v3-russian", help="Модель Whisper (например: antony66/whisper-large-v3-russian, medium, large-v3)")
+    parser.add_argument("--language", choices=["ru", "kk", "auto"], help="Язык речи: ru, kk (казахский) или auto (смешанная речь). По умолчанию — из config.json")
+    parser.add_argument("--model", help="Модель Whisper (например: antony66/whisper-large-v3-russian, kazakh, medium, large-v3). По умолчанию подбирается под язык")
     parser.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"], help="Устройство (cuda или cpu)")
     parser.add_argument("--no-root-only", action="store_true", help="Глушить слово целиком вместо только корня")
     parser.add_argument("--watch-dir", help="Запустить фоновый мониторинг заданной папки")
@@ -204,8 +208,11 @@ def main():
         print_stats_cli()
         return
 
+    language = args.language or load_config().get("language", "ru")
+    model_size = args.model or WhisperTranscriber.DEFAULT_MODELS.get(language, "large-v3")
+
     if args.watch_dir:
-        run_watch_cli(args.watch_dir, device=args.device, model_size=args.model, censor_mode=args.mode)
+        run_watch_cli(args.watch_dir, device=args.device, model_size=model_size, censor_mode=args.mode, language=language)
         return
 
     if args.gui or len(sys.argv) == 1 or not args.media:
@@ -222,7 +229,8 @@ def main():
         output_path=args.output,
         censor_mode=args.mode,
         attenuation_db=args.db,
-        model_size=args.model,
+        model_size=model_size,
+        language=language,
         device=args.device,
         root_only=not args.no_root_only
     )

@@ -3,12 +3,14 @@ from typing import List, Dict, Tuple, Set
 
 class ProfanityFilter:
     """
-    Детектор матерных и нецензурных слов для русского и английского языков.
+    Детектор матерных и нецензурных слов для русского, казахского и английского языков.
     Поддерживает вычисление границ корня слова (Root-only muting) и расширенный белый список.
     """
 
-    B_START = r'(?<![а-яеa-z0-9])'
-    B_END   = r'(?![а-яеa-z0-9])'
+    # Кириллица с казахскими буквами: без них 'қ', 'ө', 'і' и т.д. считались бы границей слова
+    LETTERS = 'а-яёәғқңөұүһі'
+    B_START = r'(?<![' + LETTERS + r'a-z0-9])'
+    B_END   = r'(?![' + LETTERS + r'a-z0-9])'
 
     RUSSIAN_PROFANITY_PATTERNS = [
         # Корень хуй / хуе / хуя / хуи / хуин / хуяр / хуяч
@@ -97,6 +99,53 @@ class ProfanityFilter:
         (B_START + r'(?<!к)даун[а-я]*' + B_END, r'даун'),
     ]
 
+    # Казахский — агглютинативный язык: корень стоит в начале, окончания идут после него.
+    # Для коротких корней (көт, ам, боқ) окончания перечислены явно, иначе под фильтр
+    # попадут обычные слова: көтеру, аман, амал, боқай.
+    KAZAKH_PROFANITY_PATTERNS = [
+        # Қотақ (Whisper также пишет "хотақ", "котак")
+        (B_START + r'[қкх]ота[қк][а-я]*' + B_END, r'[қкх]ота[қк]'),
+        (B_START + r'[қкх]отағ[а-я]*' + B_END, r'[қкх]отағ'),
+
+        # Сіктір / сиктир
+        (B_START + r'с[іиы]кт[іиы]р[а-я]*' + B_END, r'с[іиы]кт[іиы]р'),
+
+        # Глагол сігу
+        (B_START + r'сік(?:т[іе][а-я]*|пе[а-я]*|се[а-я]*|сін|кен[а-я]*|кір[а-я]*|іс[а-я]*)?' + B_END, r'сік'),
+        (B_START + r'сіг(?:[еі][а-я]*|у[а-я]*)' + B_END, r'сіг'),
+
+        # Көт (но не көтеру / көтерме)
+        (B_START + r'көт(?:і|ім|ің|ін|іңіз|іміз)?(?:ді|ны|не|е|нің|дің|нен|де|нде|мен|бен)?' + B_END, r'көт'),
+        (B_START + r'көт(?:ке|тен|тер|тік|ті|те|тің|пен)' + B_END, r'көт'),
+
+        # Ам (но не аман / амал)
+        (B_START + r'ам(?:(?:ы|ым|ың|ын|ыңыз)(?:ды|а|ның|нан|нда)?)?' + B_END, r'ам'),
+
+        # Жәлеп
+        (B_START + r'ж[әа]ле[пб][а-я]*' + B_END, r'ж[әа]ле[пб]'),
+
+        # Боқ
+        (B_START + r'боқ(?:тың|ты|қа|тан|тар|пен|тық[а-я]*)?' + B_END, r'боқ'),
+        (B_START + r'боғ(?:ы|ың|ым|ын)(?:ды|а|ның|нан)?' + B_END, r'боғ'),
+
+        # Қаншық
+        (B_START + r'қаншы[қғ][а-я]*' + B_END, r'қаншы[қғ]'),
+
+        # Русский мат с казахскими окончаниями: сукалар, сукасың, блятьтар
+        (B_START + r'сука(?:лар|сың|мын|ның|ға|ны|дан|мен)[а-я]*' + B_END, r'сук'),
+        (B_START + r'бля[дт]ь?(?:тар|сың|тың|қа|ты|тан|пен)[а-я]*' + B_END, r'бля'),
+    ]
+
+    # Обычные казахские слова, которые задевают русские правила "-себ-", "-хуа-", "-веб-" и "епт-":
+    # себеп (причина), есебі (счёт), себет (корзина), себу (сеять), фамилии на -себаев,
+    # ахуал (положение), веб, епті (ловкий)
+    KAZAKH_SAFE_PATTERNS = [
+        r'себ(?:е[птб]|[іу]|а[йе])',
+        r'^ахуал',
+        r'^веб',
+        r'^епт[іе]',
+    ]
+
     ENGLISH_PROFANITY_PATTERNS = [
         (B_START + r'fuck[a-z]*' + B_END, r'fuck'),
         (B_START + r'motherfucker[a-z]*' + B_END, r'fucker'),
@@ -144,12 +193,23 @@ class ProfanityFilter:
         'истребить', 'истребление', 'истребитель'
     }
 
-    def __init__(self, custom_bad_words: List[str] = None, custom_whitelist: List[str] = None):
+    def __init__(self, custom_bad_words: List[str] = None, custom_whitelist: List[str] = None, language: str = "ru"):
+        """
+        language: "ru" — русский и английский мат; "kk" или "auto" — дополнительно казахский
+        (в казахской речи русский мат встречается постоянно, поэтому он не отключается).
+        """
+        patterns = self.RUSSIAN_PROFANITY_PATTERNS + self.ENGLISH_PROFANITY_PATTERNS
+        safe_patterns = []
+        if language in ("kk", "auto"):
+            patterns = self.KAZAKH_PROFANITY_PATTERNS + patterns
+            safe_patterns = self.KAZAKH_SAFE_PATTERNS
+
         self.compiled_patterns = [
-            (re.compile(pat, re.IGNORECASE), root_pat)
-            for pat, root_pat in (self.RUSSIAN_PROFANITY_PATTERNS + self.ENGLISH_PROFANITY_PATTERNS)
+            (re.compile(self._normalize_pattern(pat), re.IGNORECASE), self._normalize_pattern(root_pat))
+            for pat, root_pat in patterns
         ]
-        
+        self.safe_patterns = [re.compile(pat) for pat in safe_patterns]
+
         self.whitelist: Set[str] = set(self.DEFAULT_WHITELIST)
         if custom_whitelist:
             self.whitelist.update(w.lower().strip() for w in custom_whitelist)
@@ -157,6 +217,20 @@ class ProfanityFilter:
         self.custom_bad_words: Set[str] = set()
         if custom_bad_words:
             self.custom_bad_words.update(w.lower().strip() for w in custom_bad_words if w.strip())
+
+    @classmethod
+    def _normalize_pattern(cls, pattern: str) -> str:
+        """
+        Приводит правило к виду, в котором clean_word отдаёт слова: 'ё' там уже заменена
+        на 'е', а окончания могут содержать казахские буквы.
+        """
+        return pattern.replace('[а-я]', '[' + cls.LETTERS + ']').replace('ё', 'е')
+
+    @staticmethod
+    def _get(obj, key: str, default):
+        """Читает поле из словаря или из объекта faster-whisper (0.0 — допустимое значение)."""
+        value = obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+        return default if value is None else value
 
     @staticmethod
     def clean_word(word: str) -> str:
@@ -210,6 +284,9 @@ class ProfanityFilter:
         if word in self.custom_bad_words:
             return True
 
+        if any(p.search(word) for p in self.safe_patterns):
+            return False
+
         for pattern, _ in self.compiled_patterns:
             if pattern.search(word):
                 return True
@@ -228,11 +305,11 @@ class ProfanityFilter:
             elif isinstance(segment, dict) and 'words' in segment:
                 words_list = segment['words']
             else:
-                text = getattr(segment, 'text', '') or segment.get('text', '')
+                text = self._get(segment, 'text', '')
                 clean_txt = self.clean_word(text)
                 if self.is_profane(clean_txt):
-                    start = getattr(segment, 'start', 0.0) or segment.get('start', 0.0)
-                    end = getattr(segment, 'end', 0.0) or segment.get('end', 0.0)
+                    start = self._get(segment, 'start', 0.0)
+                    end = self._get(segment, 'end', 0.0)
                     
                     r_start, r_end = self.find_root_bounds(clean_txt, start, end) if root_only else (start, end)
                     profane_words.append({
@@ -247,13 +324,13 @@ class ProfanityFilter:
                 continue
 
             for word_obj in words_list:
-                w_text = getattr(word_obj, 'word', '') or word_obj.get('word', '')
+                w_text = self._get(word_obj, 'word', '')
                 clean_w = self.clean_word(w_text)
                 
                 if self.is_profane(clean_w):
-                    start = getattr(word_obj, 'start', 0.0) or word_obj.get('start', 0.0)
-                    end = getattr(word_obj, 'end', 0.0) or word_obj.get('end', 0.0)
-                    prob = getattr(word_obj, 'probability', 1.0) or word_obj.get('probability', 1.0)
+                    start = self._get(word_obj, 'start', 0.0)
+                    end = self._get(word_obj, 'end', 0.0)
+                    prob = self._get(word_obj, 'probability', 1.0)
                     
                     r_start, r_end = self.find_root_bounds(clean_w, start, end) if root_only else (start, end)
 
